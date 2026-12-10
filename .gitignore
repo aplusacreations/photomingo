@@ -1,0 +1,21 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+/app/build/
+.claude/
+
+# Signing keys and keystores never belong in the repo
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+keystore.properties
+.kotlin/

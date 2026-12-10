@@ -1,0 +1,40 @@
+# Copy this file to `local.properties` and fill in the values you need.
+# `local.properties` is git-ignored. Never commit your keys.
+#
+# Android Studio also writes `sdk.dir` into local.properties automatically; leave
+# that line in place if it appears.
+#
+# Every key is optional. A blank cloud key only turns that cloud's sign-in off; the
+# rest of the app (and the local gallery) still builds and runs.
+
+# Dropbox app key from https://www.dropbox.com/developers/apps
+# (Create app -> Scoped access -> Full Dropbox -> copy the "App key")
+# Redirect URI to register: <applicationId>://oauth2redirect
+DROPBOX_APP_KEY=
+
+# OneDrive client ID from https://portal.azure.com
+# (App registrations -> New registration -> copy the "Application (client) ID")
+# Redirect URI to register: <applicationId>://oauth2redirect
+ONEDRIVE_CLIENT_ID=
+
+# Google OAuth client ID from https://console.cloud.google.com
+# (Enable the "Google Photos Picker API", then Credentials -> OAuth client ID ->
+# Android, with your applicationId and your signing keystore's SHA-1.)
+# Used for the Google Photos import flow; the redirect scheme is derived from it.
+# Format: <numbers>-<letters>.apps.googleusercontent.com
+GOOGLE_CLIENT_ID=
+
+# pCloud Client ID from https://docs.pcloud.com/my_apps/
+# (Register app -> copy "Client ID". The client secret is NOT needed and must not be
+# added here: the app uses pCloud's token flow.) pCloud only accepts https redirect
+# URIs, so a fork needs its own https redirect page; see README, "Forks".
+PCLOUD_CLIENT_ID=
+
+# Release signing. Keep the keystore OUTSIDE the repo. Generate one with:
+#   keytool -genkeypair -keystore <path>/upload.jks -storetype PKCS12 \
+#     -alias upload -keyalg RSA -keysize 2048 -validity 10000
+# Leave these blank to build an unsigned release (debug builds are unaffected).
+RELEASE_STORE_FILE=
+RELEASE_STORE_PASSWORD=
+RELEASE_KEY_ALIAS=
+RELEASE_KEY_PASSWORD=

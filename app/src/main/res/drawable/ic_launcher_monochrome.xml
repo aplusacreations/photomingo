@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome adaptive-icon layer (themed icons): the silhouette bitmap fills ~93%
+     of its own canvas, but adaptive layers must keep content inside the ~61% safe
+     zone (66/108dp) — the inset rescales it so themed launchers don't crop it. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_mono_bitmap"
+    android:inset="18%" />
