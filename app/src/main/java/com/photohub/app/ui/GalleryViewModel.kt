@@ -373,6 +373,10 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val hasAnySource = MutableStateFlow(anyConnected())
     private val activeRefreshes = MutableStateFlow(0)
+
+    // Declared above init, which already starts a refresh.
+    /** In-flight Dropbox refresh, so switching accounts can stop it writing old rows. */
+    private var dropboxRefresh: Job? = null
     private val error = MutableStateFlow<String?>(null)
 
     /** Shown sources (connector keys); null = no selection configured = show all. */
@@ -603,19 +607,50 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         connectors.values.filter { it.isConnected() }.forEach { refresh(it) }
     }
 
-    fun onDropboxConnected() {
+    /**
+     * A saved filter lists only the sources connected when it was applied, so a source
+     * connected later would stay hidden. Call this for new connections only: re-connecting
+     * must not undo a source the user hid on purpose.
+     */
+    private fun showInFilter(key: String) {
+        val included = includedSources.value ?: return // no saved filter = all shown
+        if (key in included) return
+        val updated = included + key
+        albumStore.setIncludedSources(updated)
+        includedSources.value = updated
+    }
+
+    fun onDropboxConnected(accountId: String?) {
         val dropboxConn = getConnector(DropboxAuth.KEY) ?: return
         hasAnySource.value = anyConnected()
         // A fresh grant carries all current scopes, including files.content.write.
         manageExtras.update { it.copy(needsDropboxReauth = false) }
+        // A re-connect can pick a different account without logging out first. Unless it
+        // is provably the same one, drop the previous account's label and photos now
+        // rather than relying on the lookups below to succeed.
+        val previousId = tokenStore.accountId(DropboxAuth.KEY)
+        val sameAccount = accountId != null && accountId == previousId
+        // Sessions from before ids were stored have only a label; those are re-connects.
+        val newConnection = if (previousId != null) !sameAccount
+        else tokenStore.accountName(DropboxAuth.KEY) == null
+        if (newConnection) showInFilter(DropboxAuth.KEY)
+        if (!sameAccount) {
+            dropboxRefresh?.cancel()
+            tokenStore.saveAccountName(DropboxAuth.KEY, null)
+            tokenStore.saveAccountId(DropboxAuth.KEY, accountId)
+        }
         refreshSettingsRows()
         fetchAccountName(DropboxAuth.KEY)
-        refresh(dropboxConn)
+        viewModelScope.launch {
+            if (!sameAccount) repo.clearSource(DropboxAuth.KEY)
+            refresh(dropboxConn)
+        }
     }
 
     fun onOneDriveConnected() {
         val oneDriveConn = getConnector(OneDriveAuth.KEY) ?: return
         hasAnySource.value = anyConnected()
+        showInFilter(OneDriveAuth.KEY)
         refreshSettingsRows()
         fetchAccountName(OneDriveAuth.KEY)
         refresh(oneDriveConn)
@@ -625,6 +660,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     fun onPCloudConnected() {
         val conn = getConnector(PCloudAuth.KEY) ?: return
         hasAnySource.value = anyConnected()
+        showInFilter(PCloudAuth.KEY)
         refreshSettingsRows()
         fetchAccountName(PCloudAuth.KEY)
         refresh(conn)
@@ -656,6 +692,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             tokenStore.saveAccessToken(WebDavConnector.KEY, password)
             tokenStore.saveAccountName(WebDavConnector.KEY, conn.accountLabel())
             _webDavSetup.value = WebDavSetupState()
+            showInFilter(WebDavConnector.KEY)
             hasAnySource.value = anyConnected()
             refreshSettingsRows()
             refresh(conn)
@@ -665,6 +702,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     fun onLocalPermissionResult(granted: Boolean) {
         val localConn = getConnector(LocalConnector.KEY) ?: return
         hasAnySource.value = anyConnected()
+        if (granted) showInFilter(LocalConnector.KEY)
         refreshSettingsRows()
         if (granted) refresh(localConn)
     }
@@ -811,7 +849,10 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         )
         // Backfill account names for sessions connected before they were cached.
         connectors.forEach { (key, conn) ->
-            if (key != LocalConnector.KEY && conn.isConnected() && tokenStore.accountName(key) == null) {
+            // Dropbox sessions from before account ids were stored also need a re-fetch.
+            val incomplete = tokenStore.accountName(key) == null ||
+                (key == DropboxAuth.KEY && tokenStore.accountId(key) == null)
+            if (key != LocalConnector.KEY && conn.isConnected() && incomplete) {
                 fetchAccountName(key)
             }
         }
@@ -883,8 +924,13 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             when (key) {
                 DropboxAuth.KEY -> {
-                    (getConnector(DropboxAuth.KEY) as? DropboxConnector)?.fetchAccountName()?.let { name ->
-                        tokenStore.saveAccountName(key, name)
+                    val conn = getConnector(DropboxAuth.KEY) as? DropboxConnector
+                    conn?.fetchAccount()?.let { account ->
+                        // Ignore a late answer for an account since switched or logged out.
+                        val current = tokenStore.accountId(key)
+                        if (!conn.isConnected() || (current != null && current != account.id)) return@let
+                        tokenStore.saveAccountId(key, account.id)
+                        tokenStore.saveAccountName(key, account.label)
                         refreshSettingsRows()
                     }
                 }
@@ -2166,11 +2212,13 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     private fun anyConnected(): Boolean = connectors.values.any { it.isConnected() }
 
     private fun refresh(connector: Connector) {
-        viewModelScope.launch {
+        val job = viewModelScope.launch {
             activeRefreshes.update { it + 1 }
             try {
                 repo.refresh(connector)
                 enqueueIndexing() // fresh rows may need EXIF/byte/perceptual hashing
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("PhotoHub", "refresh ${connector.key} failed", e)
                 error.value = e.message ?: "Failed to refresh ${connector.key}"
@@ -2178,6 +2226,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 activeRefreshes.update { it - 1 }
             }
         }
+        if (connector.key == DropboxAuth.KEY) dropboxRefresh = job
     }
 
     // --- Background EXIF scan (fills device_meta for local photos) -----------

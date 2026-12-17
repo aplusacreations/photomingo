@@ -243,7 +243,10 @@ class MainActivity : ComponentActivity() {
                 // Epoch millis; 0 (unknown) makes TokenProviders refresh on first use.
                 tokenStore.saveExpiry(source, tokenResponse.accessTokenExpirationTime ?: 0L)
                 when (source) {
-                    DropboxAuth.KEY -> viewModel.onDropboxConnected()
+                    DropboxAuth.KEY -> viewModel.onDropboxConnected(
+                        // Dropbox returns the account_id alongside the tokens.
+                        tokenResponse.additionalParameters["account_id"],
+                    )
                     OneDriveAuth.KEY -> viewModel.onOneDriveConnected()
                     GooglePhotosAuth.KEY -> viewModel.onGooglePhotosConnected(tokenResponse.idToken)
                     else -> viewModel.onAuthError("Unknown auth source: $source")

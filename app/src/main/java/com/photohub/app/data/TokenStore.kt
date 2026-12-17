@@ -47,6 +47,12 @@ class TokenStore(context: Context) {
 
     fun accountName(source: String): String? = prefs.getString(accountKey(source), null)
 
+    /** Provider's stable account identifier; never use an email for this (not unique). */
+    fun saveAccountId(source: String, id: String?) =
+        prefs.edit().putString(accountIdKey(source), id).apply()
+
+    fun accountId(source: String): String? = prefs.getString(accountIdKey(source), null)
+
     /** Provider delta/cursor link marking the last completed sync (null = no baseline). */
     fun saveDeltaToken(source: String, link: String?) =
         prefs.edit().putString(deltaKey(source), link).apply()
@@ -71,6 +77,7 @@ class TokenStore(context: Context) {
             .remove(refreshKey(source))
             .remove(expiryKey(source))
             .remove(accountKey(source))
+            .remove(accountIdKey(source))
             .remove(deltaKey(source))
             .remove(serverKey(source))
             .remove(usernameKey(source))
@@ -80,6 +87,7 @@ class TokenStore(context: Context) {
     private fun refreshKey(source: String) = "${source}_refresh"
     private fun expiryKey(source: String) = "${source}_expiry"
     private fun accountKey(source: String) = "${source}_account"
+    private fun accountIdKey(source: String) = "${source}_account_id"
     private fun deltaKey(source: String) = "${source}_delta"
     private fun serverKey(source: String) = "${source}_server"
     private fun usernameKey(source: String) = "${source}_username"

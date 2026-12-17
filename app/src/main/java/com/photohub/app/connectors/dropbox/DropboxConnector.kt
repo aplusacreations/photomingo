@@ -56,8 +56,12 @@ class DropboxConnector(
 
     // Thumbnails are fetched and cached by Coil via DropboxThumbnailFetcher.
 
-    /** Display name (falling back to email) of the connected account, or null on failure. */
-    suspend fun fetchAccountName(): String? = withContext(Dispatchers.IO) {
+    /**
+     * Identity of the connected account, or null on failure. The label is display-only:
+     * one email (and display name) can belong to several Dropbox accounts, so it carries
+     * the team name when there is one, and only `account_id` identifies the account.
+     */
+    suspend fun fetchAccount(): DropboxAccount? = withContext(Dispatchers.IO) {
         runCatching {
             val token = tokens.validAccessToken()
             val request = Request.Builder()
@@ -69,7 +73,12 @@ class DropboxConnector(
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw IOException("Dropbox ${resp.code}: $text")
                 val account = json.decodeFromString(AccountInfo.serializer(), text)
-                account.name?.displayName?.takeIf { it.isNotBlank() } ?: account.email
+                val name = account.name?.displayName?.takeIf { it.isNotBlank() } ?: account.email
+                val team = account.team?.name?.takeIf { it.isNotBlank() }
+                DropboxAccount(
+                    id = account.accountId,
+                    label = if (name != null && team != null) "$name ($team)" else name ?: team,
+                )
             }
         }.getOrNull()
     }
@@ -292,6 +301,9 @@ class DropboxConnector(
 /** The connected Dropbox session lacks a required scope; the user must re-consent. */
 class DropboxMissingScopeException(message: String) : IOException(message)
 
+/** The connected account: [id] is Dropbox's `account_id`, [label] is for display only. */
+data class DropboxAccount(val id: String, val label: String?)
+
 // --- JSON models (only the fields we consume) -------------------------------
 
 @Serializable
@@ -331,8 +343,15 @@ private data class UploadResult(
 
 @Serializable
 private data class AccountInfo(
+    @SerialName("account_id") val accountId: String,
     val name: AccountName? = null,
     val email: String? = null,
+    val team: AccountTeam? = null, // absent for personal accounts
+)
+
+@Serializable
+private data class AccountTeam(
+    val name: String? = null,
 )
 
 @Serializable
